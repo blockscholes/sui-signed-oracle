@@ -11,6 +11,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import tomllib
 import urllib.request
 
 
@@ -49,6 +50,10 @@ def main():
     """Validate the toolchain, own localnet for one child command, then clean it up."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sui-binary", required=True, type=Path)
+    parser.add_argument(
+        "--framework-mirror", type=Path,
+        help="Local git repository containing the Move manifest's pinned Sui commit.",
+    )
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -59,6 +64,24 @@ def main():
     if not version.startswith("sui 1.74.1-"):
         raise RuntimeError("Use the CI-pinned Sui 1.74.1 toolchain")
     root = Path(__file__).resolve().parents[2]
+    git_settings = ""
+    if args.framework_mirror:
+        mirror = args.framework_mirror.resolve(strict=True)
+        manifest = tomllib.loads((root / "move/bs_oracle/Move.toml").read_text())
+        dependency = manifest["dependencies"]["Sui"]
+        revision = dependency["rev"]
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise RuntimeError("Offline framework requires a full pinned Git commit")
+        subprocess.run(
+            ["git", "-C", str(mirror), "cat-file", "-e", revision + "^{commit}"],
+            check=True, timeout=15,
+        )
+        git_settings = (
+            "\nexport GIT_ALLOW_PROTOCOL=file"
+            "\nexport GIT_CONFIG_COUNT=1"
+            "\nexport GIT_CONFIG_KEY_0=" + shlex.quote(f"url.{mirror.as_uri()}.insteadOf")
+            + "\nexport GIT_CONFIG_VALUE_0=" + shlex.quote(dependency["git"])
+        )
     marker = root / ".evaluator-localnet.json"
     if marker.exists():
         raise RuntimeError("An evaluation localnet marker already exists")
@@ -87,6 +110,7 @@ def main():
             + shlex.quote(str(home / ".local/share"))
             + "\nexport XDG_CACHE_HOME="
             + shlex.quote(str(home / ".cache"))
+            + git_settings
             + "\nexec "
             + shlex.quote(str(binary))
             + ' "$@"\n'

@@ -28,3 +28,9 @@ entire command. It binds RPC/faucet to loopback, keeps existing services intact,
 does not read an operator keystore, and cleans up its own processes and keys.
 The ignored repository marker contains only the public local RPC and version;
 its contents are stable across runs and do not contain a temporary home path.
+
+For an offline run, fetch the Sui commit named in move/bs_oracle/Move.toml
+into a local Git repository while connected. Pass --framework-mirror with
+the absolute path to that repository when starting the launcher. The
+launcher checks the exact commit and directs the Sui process to that
+local Git source. The Move manifests and CI package pins stay the same.
